@@ -1,0 +1,12 @@
+# 編譯產出的執行檔
+*.exe
+*.dll
+*.so
+*.dylib
+
+# 編譯產出的資源檔
+*.syso
+
+# IDE 設定檔
+.vscode/
+.idea/
