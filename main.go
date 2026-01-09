@@ -16,6 +16,13 @@ import (
 )
 
 // ==========================================
+// 0. 基礎結構
+// ==========================================
+type ComboOption struct {
+	Name string
+}
+
+// ==========================================
 // 1. 資料模型
 // ==========================================
 type Teacher struct {
@@ -88,16 +95,14 @@ var (
 	dayCombo     *walk.ComboBox
 	periodCombo  *walk.ComboBox
 
-	// ★★★ 修正重點：改回最單純的字串陣列 []string ★★★
-	teachersList []string
-	daysList     []string
-	periodsList  []string
+	teachersList []*ComboOption
+	daysList     []*ComboOption
+	periodsList  []*ComboOption
 
 	currentMode = 0
 )
 
 func main() {
-	// --- 防止閃退機制 ---
 	defer func() {
 		if r := recover(); r != nil {
 			msg := fmt.Sprintf("嚴重錯誤 (Panic):\n%v\n\n時間: %s", r, time.Now().Format("2006-01-02 15:04:05"))
@@ -108,29 +113,27 @@ func main() {
 
 	tableModel = NewMyTableModel()
 
-	// ★★★ 初始化資料：絕對不能是 nil，否則會報 dataSource 錯誤 ★★★
-	teachersList = []string{"(請先匯入資料)"}
+	teachersList = []*ComboOption{{Name: "(請先匯入資料)"}}
 
-	daysList = []string{}
+	daysList = []*ComboOption{}
 	for i := 1; i <= 5; i++ {
-		daysList = append(daysList, fmt.Sprintf("週 %d", i))
+		daysList = append(daysList, &ComboOption{Name: fmt.Sprintf("週 %d", i)})
 	}
 
-	periodsList = []string{}
+	periodsList = []*ComboOption{}
 	for i := 1; i <= 8; i++ {
-		periodsList = append(periodsList, fmt.Sprintf("第 %d 節", i))
+		periodsList = append(periodsList, &ComboOption{Name: fmt.Sprintf("第 %d 節", i)})
 	}
 
 	font := Font{Family: "Microsoft JhengHei UI", PointSize: 10}
 
 	if err := (MainWindow{
 		AssignTo: &mw,
-		Title:    "智慧排代調課系統 (歸仁/新化 合併版)",
+		Title:    "智慧排代調課系統 (解析修正版 V4)",
 		Size:     Size{Width: 1000, Height: 720},
 		Font:     font,
 		Layout:   VBox{},
 		Children: []Widget{
-			// 工具列
 			Composite{
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
@@ -141,7 +144,6 @@ func main() {
 					PushButton{Text: "匯出 JSON", OnClicked: exportJson},
 				},
 			},
-			// 功能頁籤
 			Composite{
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
@@ -152,35 +154,34 @@ func main() {
 					createModeBtn("節數排名", 4),
 				},
 			},
-			// 篩選條件區
 			Composite{
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
 					Label{Text: "教師:"},
-					// ★★★ 修正重點：Model 直接放陣列，移除所有 DisplayMember 設定 ★★★
 					ComboBox{
-						AssignTo:     &teacherCombo,
-						Model:        teachersList,
-						MinSize:      Size{Width: 120},
-						CurrentIndex: 0,
+						AssignTo:      &teacherCombo,
+						Model:         teachersList,
+						DisplayMember: "Name",
+						MinSize:       Size{Width: 120},
 					},
 					Label{Text: "時間:"},
 					ComboBox{
-						AssignTo:     &dayCombo,
-						Model:        daysList,
-						CurrentIndex: 0,
-						MinSize:      Size{Width: 80},
+						AssignTo:      &dayCombo,
+						Model:         daysList,
+						DisplayMember: "Name",
+						CurrentIndex:  0,
+						MinSize:       Size{Width: 80},
 					},
 					ComboBox{
-						AssignTo:     &periodCombo,
-						Model:        periodsList,
-						CurrentIndex: 0,
-						MinSize:      Size{Width: 80},
+						AssignTo:      &periodCombo,
+						Model:         periodsList,
+						DisplayMember: "Name",
+						CurrentIndex:  0,
+						MinSize:       Size{Width: 80},
 					},
 					PushButton{Text: "執行查詢", OnClicked: updateGrid},
 				},
 			},
-			// 資料表格
 			TableView{
 				AssignTo:         &tv,
 				Model:            tableModel,
@@ -189,7 +190,6 @@ func main() {
 					{Title: "結果顯示區", Width: 800},
 				},
 			},
-			// 狀態列
 			Label{AssignTo: &statusLabel, Text: "請先匯入 Excel 檔案..."},
 		},
 	}.Create()); err != nil {
@@ -502,7 +502,6 @@ func importExcel(isGuiren bool) {
 	dlg := new(walk.FileDialog)
 	dlg.Filter = "Excel Files (*.xlsx;*.xls)|*.xlsx;*.xls"
 	if ok, _ := dlg.ShowOpenMultiple(mw); ok {
-		// 每次匯入前清空，避免重複
 		state.Teachers = make(map[string]*Teacher)
 		state.Schedules = []ScheduleEntry{}
 
@@ -520,17 +519,17 @@ func importExcel(isGuiren bool) {
 			f.Close()
 		}
 
-		// ★★★ 更新下拉選單：這裡改回直接塞 []string ★★★
-		teachersList = []string{}
+		teachersList = []*ComboOption{}
 		var tempNames []string
 		for k := range state.Teachers {
 			tempNames = append(tempNames, k)
 		}
 		sort.Strings(tempNames)
 
-		teachersList = append(teachersList, tempNames...)
+		for _, name := range tempNames {
+			teachersList = append(teachersList, &ComboOption{Name: name})
+		}
 
-		// 注意：若變數型態是 []string，可以直接 SetModel
 		teacherCombo.SetModel(teachersList)
 		if len(teachersList) > 0 {
 			teacherCombo.SetCurrentIndex(0)
@@ -599,34 +598,37 @@ func normGrade(g string) string {
 	return "Unknown"
 }
 
+// ★★★ 關鍵修正：寬鬆的科目名稱正規化 ★★★
 func normSubj(s string, p int) string {
-	m := map[string]string{"國輔": "國文", "社輔": "社會", "英輔": "英語", "自輔": "自然", "數輔": "數學", "班輔": "班級輔導"}
+	// 1. 去除兼、特等前綴
+	rePrefix := regexp.MustCompile(`^(兼|特)\s*`)
+	s = rePrefix.ReplaceAllString(s, "")
+
+	// 2. 替換縮寫，但「保留」後面的文字 (例如：表藝E化教室 -> 表演藝術E化教室)
+	s = strings.ReplaceAll(s, "表藝", "表演藝術")
+	s = strings.ReplaceAll(s, "視藝", "視覺藝術")
+	s = strings.ReplaceAll(s, "生科", "生活科技")
+	s = strings.ReplaceAll(s, "資科", "資訊科技")
+	s = strings.ReplaceAll(s, "健教", "健康教育")
+
+	// 3. 處理特定單字輔導課
+	m := map[string]string{
+		"國輔": "國文", "社輔": "社會", "英輔": "英語",
+		"自輔": "自然", "數輔": "數學", "班輔": "班級輔導",
+	}
 	for k, v := range m {
 		if strings.Contains(s, k) {
-			s = v
+			// 輔導課通常沒有教室編號，直接替換較安全
+			return v
 		}
 	}
-	if p == 8 || strings.Contains(s, "輔") {
-		if strings.Contains(s, "國") {
-			return "國文"
-		}
-		if strings.Contains(s, "社") {
-			return "社會"
-		}
-		if strings.Contains(s, "英") {
-			return "英語"
-		}
-		if strings.Contains(s, "自") {
-			return "自然"
-		}
-		if strings.Contains(s, "數") {
-			return "數學"
-		}
-	}
-	re := regexp.MustCompile(`^(兼|特)\s*`)
-	s = re.ReplaceAllString(s, "")
-	re2 := regexp.MustCompile(`[^\p{Han}\s]+`)
-	return strings.TrimSpace(re2.ReplaceAllString(s, ""))
+
+	// 4. 只保留：中文字、英文字母 (a-z, A-Z)、數字、空白
+	// 把其他奇怪的符號 (如括號、底線等) 刪掉
+	reKeep := regexp.MustCompile(`[^\p{Han}a-zA-Z0-9\s]+`)
+	s = reKeep.ReplaceAllString(s, "")
+
+	return strings.TrimSpace(s)
 }
 
 // 歸仁解析邏輯
@@ -666,20 +668,40 @@ func loadGuiren(f *excelize.File) {
 				if txt == "" {
 					continue
 				}
+
+				// ★ 解析邏輯修正：先分離班級，剩下的全部當作科目 (包含教室名稱) ★
 				lines := strings.Split(txt, "\n")
 				subj, grade, cls := "", "Unknown", ""
+
+				// 嘗試找最後一行的班級資訊
+				lastLine := lines[len(lines)-1]
 				reCls := regexp.MustCompile(`([一二三七八九123789])年?([一二三四五六七八九十\d]+)班`)
-				m := reCls.FindStringSubmatch(lines[len(lines)-1])
+				m := reCls.FindStringSubmatch(lastLine)
+
 				if len(m) > 2 {
+					// 成功找到班級，最後一行是班級，前面都是科目
 					grade = normGrade(m[1])
 					cls = strconv.Itoa(chineseToInt(m[2])) + "班"
 					if len(lines) > 1 {
-						subj = strings.Join(lines[:len(lines)-1], " ")
+						subj = strings.Join(lines[:len(lines)-1], "") // 接起來
 					}
 				} else {
-					reSimple := regexp.MustCompile(`([一二三七八九])年?.+班`)
-					subj = reSimple.ReplaceAllString(txt, "")
+					// 沒換行，嘗試在整串字裡找班級
+					subj = txt
+					loc := reCls.FindStringIndex(txt)
+					if loc != nil {
+						// 找到了，把班級挖出來
+						clsPart := txt[loc[0]:loc[1]]
+						m2 := reCls.FindStringSubmatch(clsPart)
+						if len(m2) > 2 {
+							grade = normGrade(m2[1])
+							cls = strconv.Itoa(chineseToInt(m2[2])) + "班"
+						}
+						// 科目 = 總字串 - 班級字串
+						subj = strings.Replace(txt, clsPart, "", 1)
+					}
 				}
+
 				subj = normSubj(subj, r-2)
 				state.Schedules = append(state.Schedules, ScheduleEntry{
 					Teacher: name, Day: colToDay[c], Period: r - 2,
@@ -807,14 +829,15 @@ func importJson() {
 		data, _ := ioutil.ReadFile(dlg.FilePath)
 		json.Unmarshal(data, &state)
 
-		// ★★★ 修正重點：使用字串陣列更新 UI ★★★
-		teachersList = []string{}
+		teachersList = []*ComboOption{}
 		var tempNames []string
 		for k := range state.Teachers {
 			tempNames = append(tempNames, k)
 		}
 		sort.Strings(tempNames)
-		teachersList = append(teachersList, tempNames...)
+		for _, name := range tempNames {
+			teachersList = append(teachersList, &ComboOption{Name: name})
+		}
 
 		teacherCombo.SetModel(teachersList)
 		statusLabel.SetText("JSON 匯入成功")
